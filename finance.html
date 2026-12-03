@@ -115,6 +115,14 @@ svg.chev{width:16px;height:16px;color:var(--faint)}
 .total-amount.pos{color:var(--pos)}
 .nw{white-space:nowrap}
 .empty{font-size:14px;color:var(--muted);padding:8px 0 12px;line-height:1.6}
+/* 口座の並べ替え */
+.sort-row{display:flex;align-items:center;gap:12px;min-height:60px;padding:8px 0}
+.sort-row .row-label{flex:1}
+.sort-row.moved .row-label{color:var(--accent);font-weight:500}
+.sort-btns{display:flex;gap:8px;flex:none}
+.sort-btn{width:44px;height:44px;border-radius:10px;display:grid;place-items:center;background:var(--raised);color:var(--sub)}
+.sort-btn svg.i{width:20px;height:20px}
+.sort-btn:disabled{opacity:.3}
 
 /* 下のメニュー */
 .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:50;display:flex;justify-content:space-around;align-items:center;padding:8px max(32px,env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(32px,env(safe-area-inset-left));background:var(--tabbar);-webkit-backdrop-filter:saturate(180%) blur(18px);backdrop-filter:saturate(180%) blur(18px);border-top:1px solid var(--line)}
@@ -260,8 +268,8 @@ html.kb .sheet-foot{padding-bottom:12px}
 .toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 .toast button{color:var(--toast-act);font-weight:600;white-space:nowrap;padding:4px 0}
 
-.btn,.add-btn,.chip,.cat,.qchip,.done-btn,.fab,.icon-btn,.b-btn,.mini,.close-btn,.seg button{transition:transform .12s var(--ease),background-color .12s var(--ease)}
-.btn:active:not(:disabled),.add-btn:active,.chip:active,.cat:active,.qchip:active,.done-btn:active,.fab:active,.icon-btn:active,.b-btn:active,.mini:active,.close-btn:active{transform:scale(.97)}
+.btn,.add-btn,.chip,.cat,.qchip,.done-btn,.fab,.icon-btn,.b-btn,.mini,.close-btn,.sort-btn,.seg button{transition:transform .12s var(--ease),background-color .12s var(--ease)}
+.btn:active:not(:disabled),.add-btn:active,.chip:active,.cat:active,.qchip:active,.done-btn:active,.fab:active,.icon-btn:active,.b-btn:active,.mini:active,.close-btn:active,.sort-btn:active:not(:disabled){transform:scale(.97)}
 .row:active,.entry:active,.prow-main:active,.month-card:active{opacity:.6}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -294,7 +302,7 @@ html.kb .sheet-foot{padding-bottom:12px}
   /* ===== 基本設定 ===== */
   const KEY = 'shikin.v2';        // 新しい保存場所
   const OLD_KEY = 'financeData';  // 前のバージョンの保存場所（消さずに残しておく）
-  const APP_VER = '2.4';
+  const APP_VER = '2.5';
   const BACKUP_DAYS = 14;         // これ以上バックアップしていないとお知らせ
   const DAY = 86400000;
 
@@ -320,6 +328,9 @@ html.kb .sheet-foot{padding-bottom:12px}
     up: '<path d="M22 7l-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/>',
     move: '<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    sort: '<path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/>',
+    chevUp: '<path d="m18 15-6-6-6 6"/>',
+    chevDown: '<path d="m6 9 6 6 6-6"/>',
     x: '<path d="M18 6 6 18M6 6l12 12"/>',
     chevron: '<path d="m9 18 6-6-6-6"/>',
     back: '<path d="m15 18-6-6 6-6"/>',
@@ -644,7 +655,7 @@ html.kb .sheet-foot{padding-bottom:12px}
   <button type="button" class="month-card" data-act="tab" data-tab="history"><span class="mc-l">${new Date().getMonth() + 1}月の支出</span><b>${yen(ms.tout)}</b>${ic('chevron', 'chev')}</button>
 
   <section class="section">
-    <div class="sec-head"><span class="sec-title">口座</span><span class="sec-btns"><button type="button" class="add-btn" data-act="record" data-kind="move">${ic('move')}移動</button><button type="button" class="add-btn" data-act="addAccount">${ic('plus')}追加</button></span></div>
+    <div class="sec-head"><span class="sec-title">口座</span><span class="sec-btns">${data.accounts.length > 1 ? `<button type="button" class="add-btn" data-act="sortAcc">${ic('sort')}並べ替え</button>` : ''}<button type="button" class="add-btn" data-act="record" data-kind="move">${ic('move')}移動</button><button type="button" class="add-btn" data-act="addAccount">${ic('plus')}追加</button></span></div>
     <div class="rows">${accRows}</div>
     <div class="total-row"><span class="total-label">今の残高</span><span class="total-amount">${yen(B)}</span></div>
   </section>
@@ -797,12 +808,14 @@ html.kb .sheet-foot{padding-bottom:12px}
     }
   }
   function closeSheet() {
+    const f = form;
     const root = sheetEl();
     if (document.activeElement && root.contains(document.activeElement)) document.activeElement.blur();
     root.classList.remove('show');
     root.innerHTML = '';
     document.documentElement.classList.remove('lock');
     form = null;
+    if (f && f.type === 'sortAcc') sortDone(f.before);
   }
   function flash(sel) {
     const el = typeof sel === 'string' ? $(sel, sheetEl()) : sel;
@@ -995,6 +1008,39 @@ ${recent.length ? `<div class="entries">${recent.map(entryRow).join('')}</div>` 
       msg: `「${a.label}」を削除しますか？\n（この口座の履歴は残ります）${a.amount ? `\n\n残高 ${yen(a.amount)} も今の残高から消えます。お金が残っているなら、先に「移動」でほかの口座へ移すのがおすすめです。` : ''}`,
       ok: '削除する', danger: true,
       onOk: () => commit(`「${a.label}」を削除しました`, () => { data.accounts = data.accounts.filter((x) => x.id !== id); }),
+    });
+  }
+
+  /* --- 口座の並べ替え（↑↓で1つずつ動かす。動かすたびに保存し、閉じたあと「元に戻す」を出す） --- */
+  function sortAccBody(movedId) {
+    const n = data.accounts.length;
+    return `<p class="hint">右のボタンで、口座を1つずつ上や下へ動かせます。ホームや「払った口座」の並び順になります。</p><div class="rows">${data.accounts.map((a, i) => `<div class="sort-row${a.id === movedId ? ' moved' : ''}"><span class="row-label">${esc(a.label)}</span><span class="amt${a.amount < 0 ? ' neg' : ''}">${yen(a.amount)}</span><span class="sort-btns"><button type="button" class="sort-btn" data-act="moveAcc" data-id="${esc(a.id)}" data-d="-1" aria-label="${esc(a.label)}を上へ"${i === 0 ? ' disabled' : ''}>${ic('chevUp')}</button><button type="button" class="sort-btn" data-act="moveAcc" data-id="${esc(a.id)}" data-d="1" aria-label="${esc(a.label)}を下へ"${i === n - 1 ? ' disabled' : ''}>${ic('chevDown')}</button></span></div>`).join('')}</div>`;
+  }
+  function openSortAccounts() {
+    if (data.accounts.length < 2) return;
+    form = { type: 'sortAcc', before: data.accounts.map((a) => a.id) };
+    openSheet({ title: '口座の並べ替え', body: sortAccBody(null), foot: '<button type="button" class="btn" data-act="close">完了</button>' });
+  }
+  function moveAccount(id, d) {
+    const list = data.accounts;
+    const i = list.findIndex((a) => a.id === id), j = i + d;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    if (!save()) { [list[i], list[j]] = [list[j], list[i]]; return; }
+    render();
+    const body = $('.sheet-body', sheetEl());
+    if (!body) return;
+    body.innerHTML = sortAccBody(id);
+    // キーボードや読み上げで操作している人のために、動かした口座のボタンにフォーカスを戻す
+    const btns = $$('[data-act="moveAcc"]', body).filter((b) => b.dataset.id === id && !b.disabled);
+    const next = btns.find((b) => +b.dataset.d === d) || btns[0];
+    if (next) { try { next.focus({ preventScroll: true }); } catch (_) { next.focus(); } }
+  }
+  function sortDone(before) {
+    if (JSON.stringify(data.accounts.map((a) => a.id)) === JSON.stringify(before)) return;
+    toast('口座の順番を変えました', () => {
+      data.accounts.sort((a, b) => before.indexOf(a.id) - before.indexOf(b.id));
+      save(); render(); toast('元に戻しました');
     });
   }
 
@@ -1304,6 +1350,8 @@ ${next ? `<p class="hint">次の分（${mdw(next)}）を自動で追加します
       case 'pickMonth': histMonth = el.dataset.m; render(); break;
       case 'account': openAccount(id); break;
       case 'addAccount': openAccountForm(null); break;
+      case 'sortAcc': openSortAccounts(); break;
+      case 'moveAcc': moveAccount(id, +el.dataset.d); break;
       case 'editAccount': if (form) openAccountForm(form.id); break;
       case 'delAccount': if (form) askDeleteAccount(form.id); break;
       case 'submitAccount': submitAccount(); break;
